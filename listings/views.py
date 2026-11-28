@@ -2,6 +2,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.cache import never_cache
@@ -22,10 +23,14 @@ def visible_listings(user):
     raise PermissionDenied
 
 
-def editable_listing(user, pk):
+def editable_listing(user, pk, *, for_update=False):
     if user.role not in (User.Role.DONOR, User.Role.ADMIN):
         raise PermissionDenied
-    return get_object_or_404(visible_listings(user), pk=pk)
+    listings = visible_listings(user)
+    if for_update:
+        # Keep ownership checks and the mutation under the same row lock.
+        listings = listings.select_for_update(of=('self',))
+    return get_object_or_404(listings, pk=pk)
 
 
 @never_cache
@@ -79,8 +84,9 @@ def listing_create(request):
 @never_cache
 @login_required
 @require_http_methods(['GET', 'POST'])
+@transaction.atomic
 def listing_update(request, pk):
-    listing = editable_listing(request.user, pk)
+    listing = editable_listing(request.user, pk, for_update=request.method == 'POST')
     form = FoodListingForm(request.POST if request.method == 'POST' else None, instance=listing)
     if request.method == 'POST' and form.is_valid():
         form.save()
@@ -92,8 +98,9 @@ def listing_update(request, pk):
 @never_cache
 @login_required
 @require_http_methods(['GET', 'POST'])
+@transaction.atomic
 def listing_delete(request, pk):
-    listing = editable_listing(request.user, pk)
+    listing = editable_listing(request.user, pk, for_update=request.method == 'POST')
     if request.method == 'POST':
         listing.delete()
         messages.success(request, 'Food listing deleted successfully.')
