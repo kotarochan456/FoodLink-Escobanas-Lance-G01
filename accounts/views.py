@@ -18,7 +18,7 @@ from listings.models import FoodListing
 def register(request):
     if request.user.is_authenticated:
         return redirect('dashboard')
-    form = RegistrationForm(request.POST or None)
+    form = RegistrationForm(request.POST if request.method == 'POST' else None)
     if request.method == 'POST' and form.is_valid():
         try:
             with transaction.atomic():
@@ -154,7 +154,7 @@ def profile(request):
 @require_http_methods(['GET', 'POST'])
 def profile_edit(request):
     # No URL id or posted id is used: the owner is always the current session user.
-    form = ProfileForm(request.POST or None, instance=request.user)
+    form = ProfileForm(request.POST if request.method == 'POST' else None, instance=request.user)
     if request.method == 'POST' and form.is_valid():
         try:
             with transaction.atomic():
