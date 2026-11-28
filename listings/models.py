@@ -43,6 +43,10 @@ class FoodListing(models.Model):
     class Meta:
         ordering = ['-created_at', '-pk']
         constraints = [
+            models.CheckConstraint(
+                condition=Q(category__in=['COOKED', 'PRODUCE', 'BAKERY', 'PACKAGED', 'OTHER']),
+                name='listing_valid_category',
+            ),
             models.CheckConstraint(condition=Q(quantity__gt=0), name='listing_quantity_positive'),
             models.CheckConstraint(condition=Q(expires_at__gt=F('available_from')), name='listing_dates_ordered'),
             models.CheckConstraint(condition=Q(status__in=['AVAILABLE', 'COMPLETED']), name='listing_valid_status'),
