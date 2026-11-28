@@ -1,1 +1,25 @@
-{% extends 'base.html' %}{% block title %}Something went wrong · FoodLink{% endblock %}{% block content %}<div class="error-page text-center"><span class="error-code">500</span><h1>Something went wrong</h1><p class="muted mb-4">We couldn’t complete that request. Please try again shortly.</p><a class="btn btn-primary" href="{% url 'dashboard' %}">Return to my dashboard {% include 'includes/icon.html' with name='arrow' %}</a></div>{% endblock %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Something went wrong · FoodLink</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; font-family: system-ui, sans-serif; line-height: 1.6; }
+    main { max-width: 36rem; margin: 12vh auto; padding: 1.5rem; }
+    .error-code { font-size: 3rem; font-weight: bold; }
+    a { color: inherit; text-underline-offset: .2em; }
+  </style>
+</head>
+<body>
+  <main>
+    <p>FoodLink</p>
+    <span class="error-code">500</span>
+    <h1>Something went wrong</h1>
+    <p>We couldn’t complete that request. Please try again shortly.</p>
+    <p>If you were saving a listing, check whether it was saved before submitting again.</p>
+    <a href="/">Return to my dashboard</a>
+  </main>
+</body>
+</html>
