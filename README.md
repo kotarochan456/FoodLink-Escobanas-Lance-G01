@@ -1,10 +1,12 @@
-# FoodLink — PD2 Food Listing Management
+# FoodLink — PD3 Hardening of Food Listing Management
 
 Full-stack Django: Python, Django templates, Bootstrap 5.3.9 via CDN, local HTML/CSS and vanilla JavaScript, and Supabase PostgreSQL. No React and no SQLite. Django handles authentication and sessions; Supabase is the database provider.
 
 ## Already running the previous version?
 
-Follow **PD2_UPDATE_GUIDE.md** for the complete Windows update and GitHub PR workflow. Keep `.env`, `.venv`, `.git` and your existing database. This update adds `listings.0001_initial`; run migrations after updating. For older Member-role installations, role migration 0002 is also required.
+Keep your existing `.env`, database and Git history. PD3 hardens the existing listing feature; it adds no reservation or collection feature. Apply pending migrations with `python manage.py migrate`. The new `listings.0002_foodlisting_listing_valid_category` migration refuses invalid existing categories instead of silently rewriting records. If it stops, review and correct those categories before retrying.
+
+PD2 setup history remains in **PD2_UPDATE_GUIDE.md**. Current PD3 acceptance checks and evidence gaps are in **docs/PD3-VERIFICATION.md**. Follow work branch → PR into `develop` → release PR into `main`; keep merged branches.
 
 ## Interface
 
@@ -125,30 +127,71 @@ The old `/dashboard/member/` URL redirects through the role dispatcher for bookm
 
 ## Tests
 
-Safe checks without database mutations (requires a configured secret):
+Activate the project virtual environment. `DJANGO_SECRET_KEY` must be set in your private `.env` even for database-independent tests.
 
 ```bat
 python manage.py check
-python manage.py test accounts.test_without_database accounts.test_ui --verbosity 1
+python manage.py test accounts.test_without_database accounts.test_ui
 ```
 
-The 30 database-independent tests check forms, roles, middleware, hashing, template rendering, UI controls, CSRF and mocked database behavior. Optional theme behavior checks use `node scripts/test_theme.cjs`; Node is not required to run FoodLink. The full PD2 suite contains 69 tests. See VERIFICATION.md for test evidence and limitations.
+These 30 tests do not access the database. The full PD3 suite contains **105 tests**, including 44 listing tests. It covers valid/invalid input, login requirements, ownership, roles, CSRF, constraints, transactions, query efficiency and error pages. Two tests use independent PostgreSQL connections to verify row locks; SQLite skips them and is not the final verification backend.
 
-Run database-backed tests ONLY against a separate disposable PostgreSQL server with a role permitted to create test databases. Never point the full suite at live Supabase. Django creates and drops a test database; pooler permissions may prevent that. One test explicitly applies and reverses the role migration within the disposable test database.
+### Full suite on isolated local PostgreSQL
 
-Example Command Prompt configuration for your own disposable local PostgreSQL installation (create the empty `foodlink_test_source` database first):
+Use a dedicated local test role and database, not the live Supabase connection. PostgreSQL 16.15 was used for the earlier 90-test checkpoint. All 105 tests passed on local PostgreSQL 16.15 on November 29, 2026, in 19.521 seconds, with zero failures or skips.
+
+One-time setup: open SQL Shell (psql) as your local PostgreSQL administrator and run these commands separately. `\password` prompts privately; do not put passwords in SQL files or Git.
+
+```sql
+CREATE ROLE foodlink_test LOGIN CREATEDB;
+```
+
+```text
+\password foodlink_test
+```
+
+```sql
+CREATE DATABASE foodlink_test_source OWNER foodlink_test;
+```
+
+If these already exist from PD3 testing, reuse them. Do not recreate or drop them. Exit psql with `\q`.
+
+Open a new **Command Prompt** in the folder containing `manage.py`, activate `.venv`, and set temporary test settings. Replace only the password placeholder with your local test password:
 
 ```bat
-set DB_HOST=127.0.0.1
-set DB_PORT=5432
-set DB_NAME=foodlink_test_source
-set DB_USER=your_local_test_role
-set DB_PASSWORD=your_local_test_password
-set DB_SSLMODE=disable
-python manage.py test --verbosity 2
+.venv\Scripts\activate.bat
+set "DB_HOST=127.0.0.1"
+set "DB_PORT=5432"
+set "DB_NAME=foodlink_test_source"
+set "DB_USER=foodlink_test"
+set "DB_PASSWORD=YOUR_LOCAL_TEST_PASSWORD"
+set "DB_SSLMODE=disable"
+python manage.py shell -c "from django.conf import settings; d=settings.DATABASES['default']; print({k:d.get(k) for k in ['HOST','PORT','NAME','USER']})"
 ```
 
-Open a new terminal afterwards to return to `.env` Supabase settings. Environment variables override `.env`. Test databases use the public schema in isolated PostgreSQL; deployed Supabase tables use the private foodlink schema.
+Confirm the printed target is `127.0.0.1`, `foodlink_test_source`, and `foodlink_test`. Then run:
+
+```bat
+python manage.py check
+python manage.py makemigrations --check --dry-run
+python manage.py test
+```
+
+Expected on PostgreSQL: **105 tests, OK, zero skips**. Django creates `test_foodlink_test_source`, applies migrations, runs tests and drops that temporary database. No manual migrations are needed in the source test database. If prompted to delete an existing test database, first confirm no other test run is using it.
+
+**Close the testing terminal when finished.** Its `set` values override `.env`; a fresh terminal restores the normal Supabase configuration. Do not run the application using the testing overrides. No dependency changes were needed for PD3; install the existing `requirements.txt`.
+
+### Focused verification
+
+```bat
+python manage.py test listings
+python manage.py test accounts.test_pd3_validation
+python manage.py test listings.test_pd3_release
+```
+
+These commands require the same isolated PostgreSQL settings. `listings` runs the 44 core-feature tests. The full suite also exercises registration, login/logout, profile editing, role dashboards and legacy-role migration. Mocked database-outage tests verify safe HTTP error responses; they do not claim to reproduce or fix an ISP DNS outage.
+
+Optional theme checks: `node scripts/test_theme.cjs` (Node is not required to run FoodLink).
 
 ## Code guide
 
@@ -175,6 +218,9 @@ Open a new terminal afterwards to return to `.env` Supabase settings. Environmen
 - Password authentication failed: use the database password, not an API key.
 - Schema check fails: run `supabase_setup.sql` once for a NEW project only; preserve the existing schema when updating.
 - Role constraint error: confirm migration 0002 is applied with `python manage.py showmigrations accounts`.
+- DNS/getaddrinfo failure: run `nslookup` and Python `socket.getaddrinfo` against the exact host loaded by Django. Check another network before changing database credentials. A successful lookup proves only that attempt; do not hardcode pooler IP addresses. The observed Wi-Fi incident was investigated separately from application logic.
+- Virtual environment points to an old Downloads folder: check `python -c "import sys; print(sys.executable)"`. Virtual environments should be recreated in the current project rather than copied between folders; preserve `.env` and source files.
+- Forgotten account password: run `python manage.py changepassword USERNAME` against the intended app database. Enter the password only at the hidden prompt. Never proceed after password validation errors.
 - Logout returns 405 in the address bar: use the Log out button; POST is required.
 
 ## Deployment scope
@@ -194,3 +240,11 @@ Bootstrap reference: https://getbootstrap.com/docs/5.3/getting-started/introduct
 `docs/FoodLink-Escobanas-Lance-G01-PD2.pdf` and its editable Word copy preserve every section of the supplied completion template. They are preparation drafts until real PR links, browser screenshots, your test-account verification and submission date are filled in. Read `PD2_UPDATE_GUIDE.md` before publishing the increment. Two local feature branches are included in the delivery Git bundle; no remote PRs or merges are claimed.
 
 Main is unchanged in the delivered Git history. Push through feature PRs to develop, then a release PR into main. Keep merged feature branches. Do not submit until the final PDF and all changes are in main before your actual deadline.
+
+## PD3 release requirements
+
+- Merge at least three work PRs into `develop`; merge the final release PR from `develop` into `main`. Do not delete merged branches.
+- Finalize the supplied hardening report only after verification. Keep all template sections and save `docs/FoodLink-Escobanas-Lance-G01-PD3.pdf` before the release merge.
+- Record real PR links, the final PostgreSQL results, browser evidence and remaining issues. Do not infer screenshots or remote checks from automated tests.
+- Use `DJANGO_DEBUG=False` for submission error-page verification and deployment. Production uses HTTPS; secure session/CSRF cookies are enabled when debug is off. Local development with `DJANGO_DEBUG=True` deliberately shows tracebacks and is not evidence that custom production error pages work.
+- Keep `.env` ignored. Use placeholders in `.env.example`; never commit personal account or database passwords.
