@@ -29,10 +29,11 @@ class ListingTests(TestCase):
         return data
 
     def url(self, action, pk=None):
-        return reverse('listings:'+action, args=[pk or self.listing.pk] if action in ['detail','update','delete'] else [])
+        return reverse('listings:'+action, args=[pk or self.listing.pk] if action in [
+            'detail', 'update', 'delete', 'reserve', 'confirm_collection'] else [])
 
     def test_anonymous_redirects_all_routes(self):
-        for action in ['list','detail','create','update','delete']:
+        for action in ['list','detail','create','update','delete','reserve','confirm_collection']:
             for method in [self.client.get,self.client.post]:
                 self.assertEqual(method(self.url(action)).status_code,302)
 
@@ -42,6 +43,10 @@ class ListingTests(TestCase):
         self.assertContains(response,'Food listing created successfully.')
         listing=FoodListing.objects.latest('pk')
         self.assertEqual(listing.donor,self.donor)
+        initial_status = listing.status_history.get()
+        self.assertIsNone(initial_status.previous_status)
+        self.assertEqual(initial_status.new_status, FoodListing.Status.AVAILABLE)
+        self.assertEqual(initial_status.changed_by, self.donor)
         response=self.client.post(self.url('update',listing.pk),self.data(name='Updated meals',donor=self.other.pk),follow=True)
         self.assertContains(response,'Food listing updated successfully.')
         listing.refresh_from_db();self.assertEqual(listing.name,'Updated meals');self.assertEqual(listing.donor,self.donor)
@@ -82,24 +87,25 @@ class ListingTests(TestCase):
         self.client.force_login(self.admin)
         self.assertFalse(self.admin.is_staff)
         self.assertContains(self.client.get(self.url('list')),self.listing.name)
-        self.assertRedirects(self.client.post(self.url('update'),self.data(status='COMPLETED')),self.url('detail'))
-        self.listing.refresh_from_db();self.assertEqual(self.listing.status,'COMPLETED')
+        self.assertRedirects(self.client.post(self.url('update'),self.data(name='Admin updated',status='COMPLETED')),self.url('detail'))
+        self.listing.refresh_from_db();self.assertEqual(self.listing.status,'AVAILABLE')
         self.assertRedirects(self.client.post(self.url('delete')),self.url('list'))
         self.assertEqual(self.client.post(self.url('create'),self.data()).status_code,403)
 
     def test_pending_role_choice_gate(self):
         self.client.force_login(self.pending)
-        for action in ['list','detail','create','update','delete']:
+        for action in ['list','detail','create','update','delete','reserve','confirm_collection']:
             self.assertRedirects(self.client.get(self.url(action)),reverse('choose_role'))
             self.assertRedirects(self.client.post(self.url(action),self.data()),reverse('choose_role'))
 
     def test_validation_required_formats_and_business_rules(self):
         self.client.force_login(self.donor)
-        for field in self.data():
+        for field in ['name', 'description', 'category', 'quantity', 'unit', 'pickup_location',
+                      'available_from', 'expires_at']:
             response=self.client.post(self.url('create'),self.data(**{field:''}))
             self.assertIn(field,response.context['form'].errors)
         for changes,field in [({'quantity':0},'quantity'),({'quantity':-1},'quantity'),({'quantity':'a'},'quantity'),
-            ({'category':'INVALID'},'category'),({'status':'RESERVED'},'status'),({'name':' '*3},'name'),
+            ({'category':'INVALID'},'category'),({'name':' '*3},'name'),
             ({'available_from':'bad'},'available_from'),({'expires_at':timezone.now()-timedelta(minutes=1)},'expires_at'),
             ({'available_from':timezone.now()+timedelta(days=2)},'expires_at')]:
             response=self.client.post(self.url('create'),self.data(**changes))
@@ -107,10 +113,14 @@ class ListingTests(TestCase):
             self.assertIn(field,response.context['form'].errors)
         self.assertEqual(FoodListing.objects.count(),1)
 
-    def test_expired_listing_can_be_marked_completed(self):
+    def test_status_changes_cannot_be_submitted_through_listing_form(self):
         self.client.force_login(self.donor)
-        self.assertRedirects(self.client.post(self.url('update'),self.data(status='COMPLETED',
-            expires_at=timezone.now()-timedelta(minutes=1))),self.url('detail'))
+        self.assertRedirects(self.client.post(self.url('update'),self.data(status='COMPLETED')),self.url('detail'))
+        self.listing.refresh_from_db()
+        self.assertEqual(self.listing.status, 'AVAILABLE')
+        response = self.client.post(self.url('create'), self.data(status='RESERVED'))
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(FoodListing.objects.latest('pk').status, 'AVAILABLE')
 
     def test_database_constraints(self):
         for changes in [dict(quantity=0),dict(status='INVALID'),dict(expires_at=timezone.now()-timedelta(days=1))]:
