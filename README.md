@@ -4,7 +4,7 @@ Full-stack Django: Python, Django templates, Bootstrap 5.3.9 via CDN, local HTML
 
 ## Already running the previous version?
 
-Keep your existing `.env`, database and Git history. PD3 hardens the existing listing feature; it adds no reservation or collection feature. Apply pending migrations with `python manage.py migrate`. The new `listings.0002_foodlisting_listing_valid_category` migration refuses invalid existing categories instead of silently rewriting records. If it stops, review and correct those categories before retrying.
+Keep your existing `.env`, database and Git history. Apply pending migrations with `python manage.py migrate`. The `listings.0002_foodlisting_listing_valid_category` migration refuses invalid existing categories instead of silently rewriting records. If it stops, review and correct those categories before retrying.
 
 PD2 setup history remains in **PD2_UPDATE_GUIDE.md**. Current PD3 acceptance checks and evidence gaps are in **docs/PD3-VERIFICATION.md**. Follow work branch → PR into `develop` → release PR into `main`; keep merged branches.
 
@@ -27,21 +27,23 @@ Hybrid glass accents and solid form/table surfaces, black-to-blue shading, respo
 
 ## Core feature: Food Listing Management
 
-Donors create, read, edit, complete and delete their own food listings through Django forms and templates. Recipients browse currently available, unexpired food and filter by name/description, category or pickup location. Admins review and modify all listings through the custom FoodLink UI, without needing Django staff access.
+Donors create, read, edit and delete their own food listings through Django forms and templates, and confirm collection after a Recipient's pickup. Recipients browse currently available, unexpired food and filter by name/description, category or pickup location. Admins review all listings and modify available listings through the custom FoodLink UI, without needing Django staff access.
 
 `FoodListing.donor` is a ForeignKey to the existing User. The server assigns ownership from the session and never accepts a donor ID from a form. Another Donor receives 404 for records they do not own. Recipients cannot create, edit or delete, even by posting directly to a URL. Pending legacy users must first choose their account role.
 
-Required fields: name, description, category, positive whole-number quantity, unit, pickup location, availability time, expiry time and status. Expiry must follow availability; an available listing needs a future expiry. Scheduled, expired, completed and inactive-owner listings are hidden from Recipients. Owners and Admins retain access to manage them. Dates use Asia/Manila. Only POST with CSRF changes or deletes records; deletion has a confirmation page.
+Required fields: name, description, category, positive whole-number quantity, unit, pickup location, availability time and expiry time. Expiry must follow availability; an available listing needs a future expiry. Scheduled, expired, reserved, completed and inactive-owner listings are hidden from the Recipient browse feed. Owners and Admins retain access to manage available listings. Dates use Asia/Manila. Only POST with CSRF changes or deletes records; deletion has a confirmation page.
 
-Status values are Available and Completed / no longer available. “Scheduled” and “Expired” are derived from time. Completing a listing is a manual availability update, not proof of a reservation or collected donation. Reservation, collection tracking, notifications and donation history remain future increments.
+Status values are Available, Reserved, and Completed / no longer available. “Scheduled” and “Expired” are derived from time. Recipients can reserve another Donor's eligible listing; each listing has at most one reservation. The Donor confirms collection after pickup, which changes the listing to Completed. Listing status changes are recorded with their actor. Reserved listings cannot be edited or deleted. Reservation cancellation, dashboards, notifications, and history browsing are outside this increment.
 
 | Route | Purpose |
 |---|---|
 | `/food/` | Donor's own listings / Recipient available feed / Admin all listings |
 | `/food/new/` | Donor creates a listing |
 | `/food/<id>/` | Authorized detail view |
-| `/food/<id>/edit/` | Owner or Admin updates a listing |
-| `/food/<id>/delete/` | Owner or Admin confirms and deletes a listing |
+| `/food/<id>/edit/` | Owner or Admin updates an available listing |
+| `/food/<id>/delete/` | Owner or Admin confirms and deletes an available listing |
+| `/food/<id>/reserve/` | Recipient reserves an eligible listing (POST) |
+| `/food/<id>/confirm-collection/` | Listing owner confirms pickup (POST) |
 
 All roles reach the feature from their dashboard and the Food listings navigation link. `listings/models.py`, `forms.py`, `views.py`, `urls.py` and `templates/listings/` implement the full vertical slice. No SQLite or React is used.
 
@@ -134,11 +136,11 @@ python manage.py check
 python manage.py test accounts.test_without_database accounts.test_ui
 ```
 
-These 30 tests do not access the database. The full PD3 suite contains **105 tests**, including 44 listing tests. It covers valid/invalid input, login requirements, ownership, roles, CSRF, constraints, transactions, query efficiency and error pages. Two tests use independent PostgreSQL connections to verify row locks; SQLite skips them and is not the final verification backend.
+These 30 tests do not access the database. The full suite contains **111 tests**, including the reservation workflow and concurrent duplicate-reservation checks. It covers valid/invalid input, login requirements, ownership, roles, CSRF, constraints, transactions, query efficiency and error pages. Three tests use independent PostgreSQL connections to verify row locking; SQLite skips them and is not the final verification backend.
 
 ### Full suite on isolated local PostgreSQL
 
-Use a dedicated local test role and database, not the live Supabase connection. PostgreSQL 16.15 was used for the earlier 90-test checkpoint. All 105 tests passed on local PostgreSQL 16.15 on November 29, 2026, in 19.521 seconds, with zero failures or skips.
+Use a dedicated local test role and database, not the live Supabase connection. PostgreSQL 16.15 was used for the earlier 90-test checkpoint. The earlier PD3 baseline of 105 tests passed on local PostgreSQL 16.15 on November 29, 2026, in 19.521 seconds, with zero failures or skips.
 
 One-time setup: open SQL Shell (psql) as your local PostgreSQL administrator and run these commands separately. `\password` prompts privately; do not put passwords in SQL files or Git.
 
@@ -177,7 +179,7 @@ python manage.py makemigrations --check --dry-run
 python manage.py test
 ```
 
-Expected on PostgreSQL: **105 tests, OK, zero skips**. Django creates `test_foodlink_test_source`, applies migrations, runs tests and drops that temporary database. No manual migrations are needed in the source test database. If prompted to delete an existing test database, first confirm no other test run is using it.
+Expected on PostgreSQL: **111 tests, OK, zero skips**. Django creates `test_foodlink_test_source`, applies migrations, runs tests and drops that temporary database. No manual migrations are needed in the source test database. If prompted to delete an existing test database, first confirm no other test run is using it.
 
 **Close the testing terminal when finished.** Its `set` values override `.env`; a fresh terminal restores the normal Supabase configuration. Do not run the application using the testing overrides. No dependency changes were needed for PD3; install the existing `requirements.txt`.
 

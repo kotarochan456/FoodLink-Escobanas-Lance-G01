@@ -23,6 +23,7 @@ class FoodListing(models.Model):
 
     class Status(models.TextChoices):
         AVAILABLE = 'AVAILABLE', 'Available'
+        RESERVED = 'RESERVED', 'Reserved'
         COMPLETED = 'COMPLETED', 'Completed / no longer available'
 
     donor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
@@ -49,7 +50,7 @@ class FoodListing(models.Model):
             ),
             models.CheckConstraint(condition=Q(quantity__gt=0), name='listing_quantity_positive'),
             models.CheckConstraint(condition=Q(expires_at__gt=F('available_from')), name='listing_dates_ordered'),
-            models.CheckConstraint(condition=Q(status__in=['AVAILABLE', 'COMPLETED']), name='listing_valid_status'),
+            models.CheckConstraint(condition=Q(status__in=['AVAILABLE', 'RESERVED', 'COMPLETED']), name='listing_valid_status'),
         ]
         indexes = [models.Index(fields=['status', 'expires_at'], name='listing_availability_idx')]
 
@@ -62,6 +63,8 @@ class FoodListing(models.Model):
     def availability_label(self):
         if self.status == self.Status.COMPLETED:
             return 'Completed'
+        if self.status == self.Status.RESERVED:
+            return 'Reserved'
         if self.expires_at <= timezone.now():
             return 'Expired'
         if self.available_from > timezone.now():
@@ -70,3 +73,46 @@ class FoodListing(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class Reservation(models.Model):
+    listing = models.OneToOneField(
+        FoodListing, on_delete=models.PROTECT, related_name='reservation')
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='food_reservations')
+    created_at = models.DateTimeField(auto_now_add=True)
+    collected_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at', '-pk']
+
+    def __str__(self):
+        return f'{self.listing} reserved by {self.recipient}'
+
+
+class ListingStatusHistory(models.Model):
+    listing = models.ForeignKey(
+        FoodListing, on_delete=models.CASCADE, related_name='status_history')
+    previous_status = models.CharField(
+        max_length=12, choices=FoodListing.Status.choices, null=True, blank=True)
+    new_status = models.CharField(max_length=12, choices=FoodListing.Status.choices)
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='listing_status_changes')
+    changed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['changed_at', 'pk']
+        indexes = [models.Index(fields=['listing', 'changed_at'], name='listing_status_history_idx')]
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    Q(previous_status__isnull=True, new_status='AVAILABLE')
+                    | Q(previous_status='AVAILABLE', new_status='RESERVED')
+                    | Q(previous_status='RESERVED', new_status='COMPLETED')
+                ),
+                name='listing_status_history_valid_transition',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.listing}: {self.previous_status or "New"} → {self.new_status}'
