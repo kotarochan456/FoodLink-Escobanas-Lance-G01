@@ -1,12 +1,66 @@
-# FoodLink — PD3 Hardening of Food Listing Management
+# FoodLink - Deployed Django Food Sharing System
 
-Full-stack Django: Python, Django templates, Bootstrap 5.3.9 via CDN, local HTML/CSS and vanilla JavaScript, and Supabase PostgreSQL. No React and no SQLite. Django handles authentication and sessions; Supabase is the database provider.
+**Live deployment:** https://foodlink-juyb.onrender.com  
+**GitHub repository:** https://github.com/kotarochan456/FoodLink-Escobanas-Lance-G01  
+**Final SDD/SRS:** [FoodLink-Escobanas-Lance-G01-SRS.pdf](docs/FoodLink-Escobanas-Lance-G01-SRS.pdf)
 
-## Already running the previous version?
+Prepared by Lance Angel C. Escobanas, G01, CSIT327 / Information Management 2.
 
-Keep your existing `.env`, database and Git history. Apply pending migrations with `python manage.py migrate`. The `listings.0002_foodlisting_listing_valid_category` migration refuses invalid existing categories instead of silently rewriting records. If it stops, review and correct those categories before retrying.
+FoodLink supports surplus-food listing, discovery, reservation and donor-confirmed collection. Django handles the backend and frontend through server-rendered templates. Bootstrap 5.3.9 is loaded by CDN, with local CSS and vanilla JavaScript. No React, SQLite, or Supabase Auth is used. Accounts and sessions use Django; Supabase hosts PostgreSQL.
 
-PD2 setup history remains in **PD2_UPDATE_GUIDE.md**. Current PD3 acceptance checks and evidence gaps are in **docs/PD3-VERIFICATION.md**. Follow work branch → PR into `develop` → release PR into `main`; keep merged branches.
+## Demonstration accounts
+
+These are dedicated assessment credentials supplied by the project owner. Use only sample data and do not reuse these passwords for personal accounts. Test the application Admin dashboard at `/dashboard/admin/`; application Admin status does not itself grant Django staff or superuser permissions.
+
+| Role | Username | Test password |
+|---|---|---|
+| Admin | foodlink_admin2 | Kotarochan123456$ |
+| Donor | sorayasellerusername | Kotarochan123456$ |
+| Recipient | soraya123 | Sorayapassword2026 |
+
+## Deployment steps followed
+
+1. Prepared `deploy/production-settings` from `develop`; merged by pull request into `develop`, then by pull request into `main`.
+2. Added Gunicorn and WhiteNoise, environment-driven production settings, `.python-version`, `build.sh`, `start.sh`, and LF handling for shell scripts.
+3. Verified locally: `manage.py check`, `collectstatic --noinput`, `makemigrations --check --dry-run`, and `git diff --check`.
+4. Connected the existing GitHub repository to a Render Python web service configured to deploy `main`. Root directory is blank because `manage.py` is in the repository root.
+5. Set Build Command to `bash build.sh` and Start Command to `bash start.sh`.
+6. Entered the production secret and existing Supabase database values in Render's Environment settings. Set `DJANGO_DEBUG=False`.
+7. Deployed the merged main branch successfully. The build collects static assets; startup checks the database, applies migrations, and starts Gunicorn on Render's assigned port.
+8. Verified the public HTTPS login response, local static asset responses, and custom 404. The owner confirmed successful Donor listing creation, Recipient reservation, Donor collection confirmation, Admin dashboard/role management, profile editing and logout on the live deployment.
+
+### Render environment variables
+
+| Variable | Configuration |
+|---|---|
+| `DJANGO_DEBUG` | `False` |
+| `DJANGO_SECRET_KEY` | Private generated production secret; never commit it |
+| `DB_NAME` | Existing Supabase database name |
+| `DB_USER` | Existing Supabase session pooler username |
+| `DB_PASSWORD` | Private database password, not an API key |
+| `DB_HOST` | Supabase session pooler hostname |
+| `DB_PORT` | `5432` for the configured session pooler |
+| `DB_SSLMODE` | `require` |
+| `DJANGO_ALLOWED_HOSTS` | Optional explicit value: `foodlink-juyb.onrender.com` |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | Optional explicit value: `https://foodlink-juyb.onrender.com` |
+
+The code also adds the assigned Render domain automatically using `RENDER_EXTERNAL_HOSTNAME` when `RENDER=true`. Render supplies these platform variables. Do not copy quotes surrounding local `.env` values into the dashboard fields. `.python-version` pins Python 3.14.10.
+
+Production uses HTTPS redirection behind Render's trusted proxy, secure session/CSRF cookies, WhiteNoise compressed manifest storage and Gunicorn. Keep `.env`, virtual environments, caches and collected `staticfiles/` out of Git. All persistent application data stays in Supabase. No migration or database reset is needed merely to replace this README and PDF.
+
+### Verification evidence and limits
+
+- December 4, 2026: local dependency installation, Django system check, static collection and migration-drift check succeeded (owner-supplied terminal output).
+- December 4, 2026: public login returned HTTP 200 after redirect; three local CSS/JS assets returned HTTP 200; an invalid URL returned the custom HTTP 404 page (independent HTTP checks).
+- December 4, 2026: the owner reported the authenticated listing-to-collection workflow, Admin pages, profile editing and logout working.
+- Historical PD3 test result: 105 tests passed on November 29, 2026. The current source has 111 test methods. No fresh full-suite PD4 pass is claimed.
+- A live HTTP 500 was not deliberately triggered. Custom 500 handling exists in the uploaded templates and test coverage.
+
+## Maintaining the deployment
+
+Keep the Render service and Supabase project available until final grades are released. Free services can pause or sleep; check the live site before demonstrations and allow time for startup. Keep sample listings within valid availability/expiry times and retain dedicated test accounts. Before submission, verify the site in an incognito window, repository visibility, and the PDF on `main`.
+
+Use `deploy/<task>` or `fix/<issue>` branches from `develop`, merge a PR into `develop`, then a release PR into `main`. Retain merged work branches. Commit all submission files and complete merges before December 8, 2026, 11:59 PM (Philippine time). Submit the deployment and repository links through the instructor's form: https://forms.gle/ojY9HUsibAmR9fp29 .
 
 ## Interface
 
@@ -33,7 +87,7 @@ Donors create, read, edit and delete their own food listings through Django form
 
 Required fields: name, description, category, positive whole-number quantity, unit, pickup location, availability time and expiry time. Expiry must follow availability; an available listing needs a future expiry. Scheduled, expired, reserved, completed and inactive-owner listings are hidden from the Recipient browse feed. Owners and Admins retain access to manage available listings. Dates use Asia/Manila. Only POST with CSRF changes or deletes records; deletion has a confirmation page.
 
-Status values are Available, Reserved, and Completed / no longer available. “Scheduled” and “Expired” are derived from time. Recipients can reserve another Donor's eligible listing; each listing has at most one reservation. The Donor confirms collection after pickup, which changes the listing to Completed. Listing status changes are recorded with their actor. Reserved listings cannot be edited or deleted. Reservation cancellation, dashboards, notifications, and history browsing are outside this increment.
+Status values are Available, Reserved, and Completed / no longer available. “Scheduled” and “Expired” are derived from time. Recipients can reserve another Donor's eligible listing; each listing has at most one reservation. The Donor confirms collection after pickup, which changes the listing to Completed. Listing status changes are recorded with their actor. Reserved listings cannot be edited or deleted. Role dashboards are implemented. Reservation cancellation, dedicated reservation/history browsing, and persistent notifications are future work. The reserving Recipient can still access their reserved/completed listing detail by its URL.
 
 | Route | Purpose |
 |---|---|
@@ -51,7 +105,7 @@ All roles reach the feature from their dashboard and the Food listings navigatio
 
 Install Python **3.14** (64-bit) from https://www.python.org/downloads/windows/ . This project uses Django 5.2 LTS, compatible with Python 3.12–3.14. Avoid preview Python releases. Enable the installer's PATH option if offered, then close and reopen VS Code and Command Prompt.
 
-Run `py --version`. If `python` opens the Microsoft Store, use `py` or disable the Python Store shortcuts in Windows App execution aliases. Tested here on Python 3.12.
+Run `py --version`. If `python` opens the Microsoft Store, use `py` or disable the Python Store shortcuts in Windows App execution aliases. The deployment pins Python 3.14.10 in `.python-version`.
 
 ## 2. Open the project and install dependencies
 
@@ -179,7 +233,7 @@ python manage.py makemigrations --check --dry-run
 python manage.py test
 ```
 
-Expected on PostgreSQL: **111 tests, OK, zero skips**. Django creates `test_foodlink_test_source`, applies migrations, runs tests and drops that temporary database. No manual migrations are needed in the source test database. If prompted to delete an existing test database, first confirm no other test run is using it.
+The uploaded source contains **111 test methods**. A fresh full-suite result for this PD4 revision has not been recorded here; run the suite and retain its actual output. The earlier 105-test result is historical evidence, not a new 111-test pass claim. Django creates `test_foodlink_test_source`, applies migrations, runs tests and drops that temporary database. No manual migrations are needed in the source test database. If prompted to delete an existing test database, first confirm no other test run is using it.
 
 **Close the testing terminal when finished.** Its `set` values override `.env`; a fresh terminal restores the normal Supabase configuration. Do not run the application using the testing overrides. No dependency changes were needed for PD3; install the existing `requirements.txt`.
 
@@ -225,28 +279,7 @@ Optional theme checks: `node scripts/test_theme.cjs` (Node is not required to ru
 - Forgotten account password: run `python manage.py changepassword USERNAME` against the intended app database. Enter the password only at the hidden prompt. Never proceed after password validation errors.
 - Logout returns 405 in the address bar: use the Log out button; POST is required.
 
-## Deployment scope
 
-This is a local course-development project. Configure your own database before use. No live database credentials or automatically created accounts are included. The report lists disposable test credentials used only in an isolated verification database; the optional `create_demo_accounts` command prompts for your own test password. Internet deployment requires HTTPS, a production server, `DEBUG=False`, explicit hosts, protected secrets and login rate limiting. Do not expose the `foodlink` schema through Supabase's Data API.
+## Future work
 
-Official references used for the original setup:
-- https://docs.djangoproject.com/en/5.2/releases/5.2/
-- https://docs.djangoproject.com/en/5.2/topics/auth/customizing/
-- https://docs.djangoproject.com/en/5.2/topics/auth/default/
-- https://supabase.com/docs/guides/database/connecting-to-postgres
-
-Bootstrap reference: https://getbootstrap.com/docs/5.3/getting-started/introduction/
-
-## PD2 report and GitHub workflow
-
-`docs/FoodLink-Escobanas-Lance-G01-PD2.pdf` and its editable Word copy preserve every section of the supplied completion template. They are preparation drafts until real PR links, browser screenshots, your test-account verification and submission date are filled in. Read `PD2_UPDATE_GUIDE.md` before publishing the increment. Two local feature branches are included in the delivery Git bundle; no remote PRs or merges are claimed.
-
-Main is unchanged in the delivered Git history. Push through feature PRs to develop, then a release PR into main. Keep merged feature branches. Do not submit until the final PDF and all changes are in main before your actual deadline.
-
-## PD3 release requirements
-
-- Merge at least three work PRs into `develop`; merge the final release PR from `develop` into `main`. Do not delete merged branches.
-- Finalize the supplied hardening report only after verification. Keep all template sections and save `docs/FoodLink-Escobanas-Lance-G01-PD3.pdf` before the release merge.
-- Record real PR links, the final PostgreSQL results, browser evidence and remaining issues. Do not infer screenshots or remote checks from automated tests.
-- Use `DJANGO_DEBUG=False` for submission error-page verification and deployment. Production uses HTTPS; secure session/CSRF cookies are enabled when debug is off. Local development with `DJANGO_DEBUG=True` deliberately shows tracebacks and is not evidence that custom production error pages work.
-- Keep `.env` ignored. Use placeholders in `.env.example`; never commit personal account or database passwords.
+Dedicated reservation/history lists, persistent notifications, cancellation or partial reservations, password-reset delivery and login rate limiting are not implemented in this release. FoodLink does not verify physical food safety, provide payment processing, arrange delivery, or offer live chat.
